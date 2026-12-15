@@ -1,0 +1,5 @@
+case,valid,n_sets,n_ub,waste_area_mm2,utilization_pct,min_gap_mm,time_s,native,stop_reason
+case_01_mixed_circle,True,36,41,1253692.2236,86.07,1.000412,13.6533,True,frontier_exhausted_at_n=37
+case_02_concave_pockets,True,21,26,1935600.0,78.49,1.000076,12.5443,True,frontier_exhausted_at_n=22
+case_03_garment_set,True,13,17,2224678.9945,75.28,1.000061,12.5947,True,watchdog_reached
+case_04_exact_fit,True,4,4,3992.0,99.2,inf,0.0717,True,proven_optimal_tier1

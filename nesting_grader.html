@@ -1,0 +1,1343 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IT Hackathon 2026 — 2D Irregular Nesting Grader & Fabric Cutter</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    .drop-active {
+      outline: 2px dashed var(--primary, #2563eb);
+      outline-offset: -4px;
+    }
+    canvas {
+      touch-action: none;
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased min-h-screen">
+  <div class="max-w-7xl mx-auto px-4 py-4 space-y-4">
+
+    <!-- Header Bar -->
+    <header class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[var(--border)]">
+      <div>
+        <h1 class="text-lg font-semibold tracking-tight flex items-center gap-2">
+          <span>2D Irregular Nesting Grader</span>
+          <span class="text-xs font-mono px-2 py-0.5 rounded bg-[var(--secondary)] text-[var(--secondary-foreground)]">IT Hackathon 2026</span>
+        </h1>
+        <p class="text-xs text-[var(--muted-foreground)] mt-0.5">
+          Thả <code>input.json</code> để tự động xếp + chấm điểm trực quan, hoặc thả kèm <code>output.json</code> để chấm bài của bạn chuẩn 1-1 checker Float64.
+        </p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <select id="presetSelect" class="text-xs px-2.5 py-1.5 rounded-md bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)]">
+          <option value="garment">Mẫu 1: Bộ rập quần + nút tròn</option>
+          <option value="concave">Mẫu 2: Mảnh lõm chữ L + lồng hõm</option>
+          <option value="mixed">Mẫu 3: Đa giác + Hình tròn lớn</option>
+          <option value="exact">Mẫu 4: Exact-Fit khe 1.0 mm</option>
+        </select>
+        <button id="btnRunPreset" class="text-xs font-medium px-3 py-1.5 rounded-md bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 cursor-pointer">
+          Chạy mẫu
+        </button>
+      </div>
+    </header>
+
+    <!-- Drop Zones & Paste Controls -->
+    <section class="grid grid-cols-1 md:grid-cols-2 gap-3">
+      <!-- Input JSON Dropzone -->
+      <div id="dropInput" class="bg-[var(--card)] border border-[var(--border)] rounded-lg p-3 transition-colors">
+        <div class="flex items-center justify-between gap-2 mb-2">
+          <div class="text-xs font-semibold flex items-center gap-1.5">
+            <span class="inline-block w-2 h-2 rounded-full bg-[var(--primary)]"></span>
+            <span>1. Input JSON (Đề bài: L, W, pieces)</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button id="btnPasteInput" class="text-xs px-2 py-1 rounded border border-[var(--border)] hover:bg-[var(--secondary)] cursor-pointer">Dán JSON</button>
+            <label class="text-xs px-2 py-1 rounded bg-[var(--secondary)] text-[var(--secondary-foreground)] hover:opacity-90 cursor-pointer">
+              Chọn file
+              <input id="fileInput" type="file" accept=".json" class="hidden" />
+            </label>
+          </div>
+        </div>
+        <div id="inputStatus" class="text-xs text-[var(--muted-foreground)] font-mono truncate">
+          Kéo thả file <code>set_xxxxxx.json</code> vào đây hoặc bấm "Chạy mẫu"...
+        </div>
+      </div>
+
+      <!-- Output JSON Dropzone (Optional) -->
+      <div id="dropOutput" class="bg-[var(--card)] border border-[var(--border)] rounded-lg p-3 transition-colors">
+        <div class="flex items-center justify-between gap-2 mb-2">
+          <div class="text-xs font-semibold flex items-center gap-1.5">
+            <span class="inline-block w-2 h-2 rounded-full bg-[var(--accent)]"></span>
+            <span>2. Output JSON (Tùy chọn — chấm bài từ Python/C++)</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button id="btnClearOutput" class="text-xs px-2 py-1 rounded border border-[var(--border)] hover:bg-[var(--secondary)] cursor-pointer hidden">Xóa</button>
+            <label class="text-xs px-2 py-1 rounded bg-[var(--secondary)] text-[var(--secondary-foreground)] hover:opacity-90 cursor-pointer">
+              Chọn output
+              <input id="fileOutput" type="file" accept=".json" class="hidden" />
+            </label>
+          </div>
+        </div>
+        <div id="outputStatus" class="text-xs text-[var(--muted-foreground)] font-mono truncate">
+          Chưa nạp output — đang dùng bộ xếp tự động trên trình duyệt (Tier 0 + Tier 1 True-Shape).
+        </div>
+      </div>
+    </section>
+
+    <!-- Paste Modal (inline collapsible) -->
+    <div id="pastePanel" class="hidden bg-[var(--card)] border border-[var(--border)] rounded-lg p-3 space-y-2">
+      <div class="flex items-center justify-between">
+        <span class="text-xs font-semibold">Dán nội dung Input JSON</span>
+        <button id="btnClosePaste" class="text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer">Đóng</button>
+      </div>
+      <textarea id="pasteTextarea" rows="5" placeholder='{"L": 6000, "W": 1500, "pieces": [...]}' class="w-full text-xs font-mono p-2 rounded bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]"></textarea>
+      <div class="flex justify-end gap-2">
+        <button id="btnApplyPaste" class="text-xs font-medium px-3 py-1.5 rounded bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">
+          Xếp &amp; Chấm ngay
+        </button>
+      </div>
+    </div>
+
+    <!-- KPI Scorecard -->
+    <section class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-lg p-3">
+        <div class="text-xs text-[var(--muted-foreground)]">Trạng thái Checker</div>
+        <div id="kpiValid" class="text-base font-bold mt-1 font-mono">—</div>
+        <div id="kpiMode" class="text-xs text-[var(--muted-foreground)] mt-0.5 truncate">—</div>
+      </div>
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-lg p-3">
+        <div class="text-xs text-[var(--muted-foreground)]">Số bộ hoàn chỉnh (n)</div>
+        <div id="kpiN" class="text-base font-bold mt-1 font-mono tabular-nums">—</div>
+        <div id="kpiUb" class="text-xs text-[var(--muted-foreground)] mt-0.5 font-mono">n_UB: —</div>
+      </div>
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-lg p-3">
+        <div class="text-xs text-[var(--muted-foreground)]">Vải thừa WA (mm²)</div>
+        <div id="kpiWa" class="text-base font-bold mt-1 font-mono tabular-nums">—</div>
+        <div id="kpiSheet" class="text-xs text-[var(--muted-foreground)] mt-0.5 font-mono">—</div>
+      </div>
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-lg p-3">
+        <div class="text-xs text-[var(--muted-foreground)]">Tỉ lệ sử dụng vải</div>
+        <div id="kpiUtil" class="text-base font-bold mt-1 font-mono tabular-nums">—</div>
+        <div class="w-full h-1.5 rounded bg-[var(--secondary)] mt-1.5 overflow-hidden">
+          <div id="kpiUtilBar" class="h-full bg-[var(--primary)] transition-all" style="width:0%"></div>
+        </div>
+      </div>
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-lg p-3">
+        <div class="text-xs text-[var(--muted-foreground)]">Khe nhỏ nhất (g ≥ 1mm)</div>
+        <div id="kpiGap" class="text-base font-bold mt-1 font-mono tabular-nums">—</div>
+        <div id="kpiFitErr" class="text-xs text-[var(--muted-foreground)] mt-0.5 font-mono">Fit err: —</div>
+      </div>
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-lg p-3">
+        <div class="text-xs text-[var(--muted-foreground)]">Thời gian xử lý</div>
+        <div id="kpiTime" class="text-base font-bold mt-1 font-mono tabular-nums">—</div>
+        <div id="kpiCount" class="text-xs text-[var(--muted-foreground)] mt-0.5 font-mono">0 mảnh</div>
+      </div>
+    </section>
+
+    <!-- Error Banner (shown only if invalid) -->
+    <div id="errorBanner" class="hidden bg-[var(--card)] border border-[var(--error)] rounded-lg p-3 text-xs space-y-1">
+      <div class="font-semibold text-[var(--error)]">Phát hiện vi phạm ràng buộc (n bị tính = 0):</div>
+      <ul id="errorList" class="list-disc pl-5 font-mono space-y-0.5 text-[var(--foreground)]"></ul>
+    </div>
+
+    <!-- Visual Fabric Cutting Canvas Card -->
+    <section class="bg-[var(--card)] border border-[var(--border)] rounded-lg overflow-hidden">
+      <!-- Toolbar -->
+      <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-[var(--border)] text-xs">
+        <div class="flex flex-wrap items-center gap-3">
+          <span class="font-semibold">Sơ đồ cắt vải [0, L] × [0, W]</span>
+          <label class="flex items-center gap-1.5 text-[var(--muted-foreground)]">
+            Tô màu theo:
+            <select id="colorMode" class="px-2 py-1 rounded bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] text-xs">
+              <option value="set">Bộ (set_id)</option>
+              <option value="piece">Loại mảnh (piece_id)</option>
+            </select>
+          </label>
+          <label class="flex items-center gap-1 cursor-pointer">
+            <input id="chkLabels" type="checkbox" checked class="accent-[var(--primary)]" />
+            <span>Nhãn mảnh</span>
+          </label>
+          <label class="flex items-center gap-1 cursor-pointer">
+            <input id="chkHalo" type="checkbox" class="accent-[var(--primary)]" />
+            <span>Vùng khe 1mm</span>
+          </label>
+          <label class="flex items-center gap-1 cursor-pointer">
+            <input id="chkGrid" type="checkbox" checked class="accent-[var(--primary)]" />
+            <span>Lưới tọa độ</span>
+          </label>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button id="btnZoomIn" class="px-2 py-1 rounded border border-[var(--border)] hover:bg-[var(--secondary)] cursor-pointer" title="Phóng to">+</button>
+          <button id="btnZoomOut" class="px-2 py-1 rounded border border-[var(--border)] hover:bg-[var(--secondary)] cursor-pointer" title="Thu nhỏ">−</button>
+          <button id="btnFit" class="px-2 py-1 rounded border border-[var(--border)] hover:bg-[var(--secondary)] cursor-pointer">Vừa khung</button>
+          <span class="mx-1 text-[var(--border)]">|</span>
+          <button id="btnDownloadJson" class="px-2.5 py-1 rounded bg-[var(--secondary)] text-[var(--secondary-foreground)] hover:opacity-90 cursor-pointer">Tải output.json</button>
+          <button id="btnDownloadPng" class="px-2.5 py-1 rounded bg-[var(--secondary)] text-[var(--secondary-foreground)] hover:opacity-90 cursor-pointer">Tải ảnh PNG</button>
+          <button id="btnDownloadSvg" class="px-2.5 py-1 rounded bg-[var(--secondary)] text-[var(--secondary-foreground)] hover:opacity-90 cursor-pointer">Tải SVG</button>
+        </div>
+      </div>
+
+      <!-- Canvas Container -->
+      <div class="relative w-full" style="height: 400px;">
+        <canvas id="fabricCanvas" class="w-full h-full block cursor-grab active:cursor-grabbing"></canvas>
+        <!-- Hover Inspector Overlay -->
+        <div id="hoverTip" class="hidden pointer-events-none absolute top-3 right-3 bg-[var(--card)]/95 border border-[var(--border)] rounded-md px-3 py-2 text-xs font-mono shadow-sm space-y-0.5 max-w-xs">
+        </div>
+        <div class="pointer-events-none absolute bottom-2 left-3 text-xs font-mono text-[var(--muted-foreground)] bg-[var(--card)]/85 px-2 py-0.5 rounded border border-[var(--border)]">
+          Cuộn chuột để Zoom • Kéo để di chuyển • Di chuột lên mảnh để xem thông số
+        </div>
+      </div>
+    </section>
+
+    <!-- Piece Catalog Strip (1 set) -->
+    <section class="bg-[var(--card)] border border-[var(--border)] rounded-lg p-3">
+      <div class="flex items-center justify-between mb-2">
+        <h2 class="text-xs font-semibold">Danh mục các mảnh trong 1 bộ (A_bộ = <span id="setAreaLabel" class="font-mono">—</span>)</h2>
+        <span id="pieceCountLabel" class="text-xs text-[var(--muted-foreground)] font-mono">—</span>
+      </div>
+      <div id="pieceCatalog" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-6 gap-2"></div>
+    </section>
+
+  </div>
+
+<script>
+(() => {
+  'use strict';
+
+  // =========================================================================
+  // Built-in Sample Datasets (IT Hackathon 2026 JSON Format)
+  // =========================================================================
+  const PRESETS = {
+    garment: {
+      name: 'case_garment_set.json',
+      data: {
+        L: 6000, W: 1500,
+        pieces: [
+          { id: 'TROUSER_L', quantity: 2, vertices: [[0,10],[180,0],[490,25],[540,95],[480,185],[220,210],[35,235],[0,150]] },
+          { id: 'TROUSER_R', quantity: 2, vertices: [[0,85],[35,0],[220,25],[480,50],[540,140],[490,210],[180,235],[0,225]] },
+          { id: 'WAISTBAND', quantity: 2, vertices: [[0,0],[420,0],[420,68],[0,68]] },
+          { id: 'POCKET_BAG', quantity: 2, vertices: [[0,20],[40,0],[165,0],[180,120],[135,175],[20,165]] },
+          { id: 'BUTTON_C', quantity: 2, radius: 42 }
+        ]
+      }
+    },
+    concave: {
+      name: 'case_concave_pockets.json',
+      data: {
+        L: 6000, W: 1500,
+        pieces: [
+          { id: 'L_BIG', quantity: 2, vertices: [[0,0],[420,0],[420,140],[140,140],[140,420],[0,420]] },
+          { id: 'POCKET_SQ', quantity: 2, vertices: [[0,0],[240,0],[240,240],[0,240]] },
+          { id: 'TRI_SMALL', quantity: 2, vertices: [[0,0],[180,0],[90,140]] }
+        ]
+      }
+    },
+    mixed: {
+      name: 'case_mixed_circle.json',
+      data: {
+        L: 6000, W: 1500,
+        pieces: [
+          { id: 'R1', quantity: 2, vertices: [[0,0],[240,0],[240,320],[0,320]] },
+          { id: 'C1', quantity: 1, radius: 140 }
+        ]
+      }
+    },
+    exact: {
+      name: 'case_exact_fit.json',
+      data: {
+        L: 1000, W: 500,
+        pieces: [
+          { id: 'EXACT_BOX', quantity: 2, vertices: [[0,0],[249,0],[249,249],[0,249]] }
+        ]
+      }
+    }
+  };
+
+  const PALETTE = [
+    '#2563eb', '#16a34a', '#ea580c', '#9333ea', '#0891b2',
+    '#dc2626', '#ca8a04', '#4f46e5', '#0d9488', '#db2777',
+    '#65a30d', '#0284c7', '#d97706', '#7c3aed', '#059669'
+  ];
+
+  // =========================================================================
+  // Exact Float64 2D Geometry Primitives (1-to-1 with Official Checker)
+  // =========================================================================
+  function polyArea(verts) {
+    let s = 0;
+    const n = verts.length;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      s += verts[i][0] * verts[j][1] - verts[j][0] * verts[i][1];
+    }
+    return Math.abs(s) * 0.5;
+  }
+
+  function polyPerim(verts) {
+    let p = 0;
+    const n = verts.length;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      p += Math.hypot(verts[j][0] - verts[i][0], verts[j][1] - verts[i][1]);
+    }
+    return p;
+  }
+
+  function vertexMean(verts) {
+    let sx = 0, sy = 0;
+    for (const v of verts) { sx += v[0]; sy += v[1]; }
+    return [sx / verts.length, sy / verts.length];
+  }
+
+  function convexHull(pts) {
+    const arr = pts.map(p => [p[0], p[1]]).sort((a, b) => a[0] === b[0] ? a[1] - b[1] : a[0] - b[0]);
+    if (arr.length <= 2) return arr;
+    const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+    const lo = [];
+    for (const p of arr) {
+      while (lo.length >= 2 && cross(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop();
+      lo.push(p);
+    }
+    const hi = [];
+    for (let i = arr.length - 1; i >= 0; i--) {
+      const p = arr[i];
+      while (hi.length >= 2 && cross(hi[hi.length - 2], hi[hi.length - 1], p) <= 0) hi.pop();
+      hi.push(p);
+    }
+    lo.pop(); hi.pop();
+    return lo.concat(hi);
+  }
+
+  function pointSegDistSq(px, py, ax, ay, bx, by) {
+    const abx = bx - ax, aby = by - ay;
+    const len2 = abx * abx + aby * aby;
+    if (len2 <= 1e-24) {
+      const dx = px - ax, dy = py - ay;
+      return dx * dx + dy * dy;
+    }
+    let t = ((px - ax) * abx + (py - ay) * aby) / len2;
+    if (t < 0) t = 0; else if (t > 1) t = 1;
+    const cx = ax + t * abx, cy = ay + t * aby;
+    const dx = px - cx, dy = py - cy;
+    return dx * dx + dy * dy;
+  }
+
+  function segsIntersect(ax, ay, bx, by, cx, cy, dx, dy) {
+    if (Math.max(ax, bx) < Math.min(cx, dx) || Math.max(cx, dx) < Math.min(ax, bx)) return false;
+    if (Math.max(ay, by) < Math.min(cy, dy) || Math.max(cy, dy) < Math.min(ay, by)) return false;
+    const cross = (ux, uy, vx, vy) => ux * vy - uy * vx;
+    const o1 = cross(bx - ax, by - ay, cx - ax, cy - ay);
+    const o2 = cross(bx - ax, by - ay, dx - ax, dy - ay);
+    const o3 = cross(dx - cx, dy - cy, ax - cx, ay - cy);
+    const o4 = cross(dx - cx, dy - cy, bx - cx, by - cy);
+    if (((o1 > 0 && o2 < 0) || (o1 < 0 && o2 > 0)) && ((o3 > 0 && o4 < 0) || (o3 < 0 && o4 > 0))) return true;
+    const eps = 1e-12;
+    const onSeg = (px, py, sx, sy, ex, ey) =>
+      px >= Math.min(sx, ex) - eps && px <= Math.max(sx, ex) + eps &&
+      py >= Math.min(sy, ey) - eps && py <= Math.max(sy, ey) + eps;
+    if (Math.abs(o1) <= eps && onSeg(cx, cy, ax, ay, bx, by)) return true;
+    if (Math.abs(o2) <= eps && onSeg(dx, dy, ax, ay, bx, by)) return true;
+    if (Math.abs(o3) <= eps && onSeg(ax, ay, cx, cy, dx, dy)) return true;
+    if (Math.abs(o4) <= eps && onSeg(bx, by, cx, cy, dx, dy)) return true;
+    return false;
+  }
+
+  function pointInPoly(px, py, poly) {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const xi = poly[i][0], yi = poly[i][1];
+      const xj = poly[j][0], yj = poly[j][1];
+      if (((yi > py) !== (yj > py)) && (px < (xj - xi) * (py - yi) / (yj - yi) + xi)) {
+        inside = !inside;
+      }
+    }
+    return inside;
+  }
+
+  function polyPolyDist(a, b) {
+    const na = a.length, nb = b.length;
+    for (let i = 0; i < na; i++) {
+      const i2 = (i + 1) % na;
+      const ax0 = a[i][0], ay0 = a[i][1], ax1 = a[i2][0], ay1 = a[i2][1];
+      const amnx = ax0 < ax1 ? ax0 : ax1, amxx = ax0 > ax1 ? ax0 : ax1;
+      const amny = ay0 < ay1 ? ay0 : ay1, amxy = ay0 > ay1 ? ay0 : ay1;
+      for (let j = 0; j < nb; j++) {
+        const j2 = (j + 1) % nb;
+        const bx0 = b[j][0], by0 = b[j][1], bx1 = b[j2][0], by1 = b[j2][1];
+        if (Math.max(bx0, bx1) < amnx || Math.min(bx0, bx1) > amxx ||
+            Math.max(by0, by1) < amny || Math.min(by0, by1) > amxy) continue;
+        if (segsIntersect(ax0, ay0, ax1, ay1, bx0, by0, bx1, by1)) return 0;
+      }
+    }
+    if (pointInPoly(a[0][0], a[0][1], b)) return 0;
+    if (pointInPoly(b[0][0], b[0][1], a)) return 0;
+    let best2 = Infinity;
+    for (let i = 0; i < na; i++) {
+      const px = a[i][0], py = a[i][1];
+      for (let j = 0; j < nb; j++) {
+        const j2 = (j + 1) % nb;
+        const d2 = pointSegDistSq(px, py, b[j][0], b[j][1], b[j2][0], b[j2][1]);
+        if (d2 < best2) best2 = d2;
+      }
+    }
+    for (let j = 0; j < nb; j++) {
+      const px = b[j][0], py = b[j][1];
+      for (let i = 0; i < na; i++) {
+        const i2 = (i + 1) % na;
+        const d2 = pointSegDistSq(px, py, a[i][0], a[i][1], a[i2][0], a[i2][1]);
+        if (d2 < best2) best2 = d2;
+      }
+    }
+    return Math.sqrt(best2);
+  }
+
+  function circlePolyDist(cx, cy, r, poly) {
+    if (pointInPoly(cx, cy, poly)) return 0;
+    let best2 = Infinity;
+    const n = poly.length;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      const d2 = pointSegDistSq(cx, cy, poly[i][0], poly[i][1], poly[j][0], poly[j][1]);
+      if (d2 < best2) best2 = d2;
+    }
+    return Math.max(0, Math.sqrt(best2) - r);
+  }
+
+  function geomDist(a, b) {
+    if (a.kind === 'circle' && b.kind === 'circle') {
+      return Math.max(0, Math.hypot(a.cx - b.cx, a.cy - b.cy) - a.r - b.r);
+    }
+    if (a.kind === 'circle') return circlePolyDist(a.cx, a.cy, a.r, b.verts);
+    if (b.kind === 'circle') return circlePolyDist(b.cx, b.cy, b.r, a.verts);
+    return polyPolyDist(a.verts, b.verts);
+  }
+
+  function bestRigidFit(srcVerts, dstVerts) {
+    const sm = vertexMean(srcVerts);
+    const dm = vertexMean(dstVerts);
+    let re = 0, im = 0;
+    for (let i = 0; i < srcVerts.length; i++) {
+      const px = srcVerts[i][0] - sm[0], py = srcVerts[i][1] - sm[1];
+      const qx = dstVerts[i][0] - dm[0], qy = dstVerts[i][1] - dm[1];
+      re += px * qx + py * qy;
+      im += px * qy - py * qx;
+    }
+    const theta = (re !== 0 || im !== 0) ? Math.atan2(im, re) : 0;
+    const c = Math.cos(theta), s = Math.sin(theta);
+    const fitted = [];
+    let maxErr = 0;
+    for (let i = 0; i < srcVerts.length; i++) {
+      const px = srcVerts[i][0] - sm[0], py = srcVerts[i][1] - sm[1];
+      const fx = px * c - py * s + dm[0];
+      const fy = px * s + py * c + dm[1];
+      fitted.push([fx, fy]);
+      const err = Math.hypot(fx - dstVerts[i][0], fy - dstVerts[i][1]);
+      if (err > maxErr) maxErr = err;
+    }
+    return { fitted, maxErr, theta, cx: dm[0], cy: dm[1] };
+  }
+
+  // =========================================================================
+  // Tier 0: Piece Preparation & Provable Upper Bound n_UB
+  // =========================================================================
+  function prepareProblem(raw) {
+    const L = Number(raw.L), W = Number(raw.W);
+    const pieces = raw.pieces.map(p => {
+      if (p.radius !== undefined && p.radius !== null) {
+        const r = Number(p.radius);
+        return {
+          id: String(p.id), quantity: Number(p.quantity), kind: 'circle', r,
+          area: Math.PI * r * r, perim: 2 * Math.PI * r, isConvex: true,
+          centroid: [0, 0], localVerts: [], hull: [], angles: [0], pockets: []
+        };
+      }
+      const verts = p.vertices.map(v => [Number(v[0]), Number(v[1])]);
+      const mean = vertexMean(verts);
+      const localVerts = verts.map(v => [v[0] - mean[0], v[1] - mean[1]]);
+      const hull = convexHull(localVerts);
+      const area = polyArea(localVerts);
+      const hArea = polyArea(hull);
+      const isConvex = hArea <= area * 1.0001 + 1e-6;
+
+      // Minimum-area OBB angle + top edges
+      let bestObbA = Infinity, obbAng = 0;
+      for (let i = 0; i < hull.length; i++) {
+        const j = (i + 1) % hull.length;
+        const ex = hull[j][0] - hull[i][0], ey = hull[j][1] - hull[i][1];
+        if (ex * ex + ey * ey < 1e-12) continue;
+        const ang = -Math.atan2(ey, ex);
+        const c = Math.cos(ang), s = Math.sin(ang);
+        let mnx = Infinity, mxx = -Infinity, mny = Infinity, mxy = -Infinity;
+        for (const hv of hull) {
+          const rx = hv[0] * c - hv[1] * s, ry = hv[0] * s + hv[1] * c;
+          if (rx < mnx) mnx = rx; if (rx > mxx) mxx = rx;
+          if (ry < mny) mny = ry; if (ry > mxy) mxy = ry;
+        }
+        const a = (mxx - mnx) * (mxy - mny);
+        if (a < bestObbA) { bestObbA = a; obbAng = ang; }
+      }
+      const rawAngles = [obbAng, obbAng + Math.PI, obbAng + Math.PI / 2, obbAng + 1.5 * Math.PI, 0, Math.PI / 2, Math.PI, 1.5 * Math.PI];
+      const angles = [];
+      for (const a of rawAngles) {
+        const am = ((a % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+        if (angles.every(b => Math.min(Math.abs(am - b), 2 * Math.PI - Math.abs(am - b)) > 0.03)) {
+          angles.push(am);
+        }
+      }
+
+      // Concave pockets
+      const pockets = [];
+      if (!isConvex) {
+        const onHull = localVerts.map(v => {
+          let best2 = Infinity;
+          for (let i = 0; i < hull.length; i++) {
+            const j = (i + 1) % hull.length;
+            const d2 = pointSegDistSq(v[0], v[1], hull[i][0], hull[i][1], hull[j][0], hull[j][1]);
+            if (d2 < best2) best2 = d2;
+          }
+          return best2 < 1e-4;
+        });
+        const start = onHull.indexOf(true);
+        if (start >= 0) {
+          let k = 0, n = localVerts.length;
+          while (k < n) {
+            const idx = (start + k) % n;
+            if (!onHull[idx]) {
+              const bay = [localVerts[(idx - 1 + n) % n]];
+              while (k < n && !onHull[(start + k) % n]) {
+                bay.push(localVerts[(start + k) % n]);
+                k++;
+              }
+              bay.push(localVerts[(start + k) % n]);
+              const cm = vertexMean(bay);
+              if (!pointInPoly(cm[0], cm[1], localVerts)) pockets.push(cm);
+            } else k++;
+          }
+        }
+      }
+
+      return {
+        id: String(p.id), quantity: Number(p.quantity), kind: 'polygon',
+        origVerts: verts, centroid: mean, localVerts, hull,
+        area, perim: polyPerim(localVerts), isConvex, angles, pockets
+      };
+    });
+
+    const setArea = pieces.reduce((acc, p) => acc + p.quantity * p.area, 0);
+    // Provable Minkowski / Brunn-Minkowski n_UB
+    const r = 0.5 - 1e-5;
+    let infSetArea = 0;
+    for (const p of pieces) {
+      const ia = p.isConvex
+        ? (p.area + r * p.perim + Math.PI * r * r)
+        : Math.pow(Math.sqrt(p.area) + r * Math.sqrt(Math.PI), 2);
+      infSetArea += p.quantity * ia;
+    }
+    const nUb = Math.floor(((L + 2 * r) * (W + 2 * r) + 1e-6) / Math.max(infSetArea, 1e-9));
+    return { L, W, pieces, setArea, nUb };
+  }
+
+  // =========================================================================
+  // Fast In-Browser True-Shape Nesting Solver (Tier 1: Super-Tile + BLF)
+  // =========================================================================
+  function makePlaced(setId, spec, tx, ty, theta) {
+    if (spec.kind === 'circle') {
+      return {
+        set_id: setId, piece_id: spec.id, kind: 'circle', spec,
+        cx: tx, cy: ty, r: spec.r, theta: 0,
+        minx: tx - spec.r, miny: ty - spec.r, maxx: tx + spec.r, maxy: ty + spec.r
+      };
+    }
+    const c = Math.cos(theta), s = Math.sin(theta);
+    let mnx = Infinity, mny = Infinity, mxx = -Infinity, mxy = -Infinity;
+    const verts = spec.localVerts.map(v => {
+      const wx = v[0] * c - v[1] * s + tx;
+      const wy = v[0] * s + v[1] * c + ty;
+      if (wx < mnx) mnx = wx; if (wx > mxx) mxx = wx;
+      if (wy < mny) mny = wy; if (wy > mxy) mxy = wy;
+      return [wx, wy];
+    });
+    return {
+      set_id: setId, piece_id: spec.id, kind: 'polygon', spec,
+      cx: tx, cy: ty, theta, verts,
+      minx: mnx, miny: mny, maxx: mxx, maxy: mxy
+    };
+  }
+
+  function rotBBox(spec, theta) {
+    if (spec.kind === 'circle') return [-spec.r, -spec.r, spec.r, spec.r];
+    const c = Math.cos(theta), s = Math.sin(theta);
+    let mnx = Infinity, mny = Infinity, mxx = -Infinity, mxy = -Infinity;
+    for (const v of spec.hull) {
+      const rx = v[0] * c - v[1] * s, ry = v[0] * s + v[1] * c;
+      if (rx < mnx) mnx = rx; if (rx > mxx) mxx = rx;
+      if (ry < mny) mny = ry; if (ry > mxy) mxy = ry;
+    }
+    return [mnx, mny, mxx, mxy];
+  }
+
+  function isFeasible(cand, placed, L, W, gap) {
+    if (cand.minx < -1e-9 || cand.miny < -1e-9 || cand.maxx > L + 1e-9 || cand.maxy > W + 1e-9) return false;
+    for (const o of placed) {
+      if (cand.maxx + gap <= o.minx || o.maxx + gap <= cand.minx ||
+          cand.maxy + gap <= o.miny || o.maxy + gap <= cand.miny) continue;
+      if (geomDist(cand, o) < gap) return false;
+    }
+    return true;
+  }
+
+  function slideLeftDown(g, placed, L, W, gap) {
+    const [mnx, mny] = rotBBox(g.spec, g.theta);
+    let cur = g;
+    // Slide -X
+    let lo = -mnx, hi = cur.cx;
+    if (lo < hi - 0.05) {
+      const t0 = makePlaced(cur.set_id, cur.spec, lo, cur.cy, cur.theta);
+      if (isFeasible(t0, placed, L, W, gap)) cur = t0;
+      else {
+        for (let k = 0; k < 10; k++) {
+          const mid = 0.5 * (lo + hi);
+          const cg = makePlaced(cur.set_id, cur.spec, mid, cur.cy, cur.theta);
+          if (isFeasible(cg, placed, L, W, gap)) { cur = cg; hi = mid; }
+          else lo = mid;
+        }
+      }
+    }
+    // Slide -Y
+    lo = -mny; hi = cur.cy;
+    if (lo < hi - 0.05) {
+      const t0 = makePlaced(cur.set_id, cur.spec, cur.cx, lo, cur.theta);
+      if (isFeasible(t0, placed, L, W, gap)) cur = t0;
+      else {
+        for (let k = 0; k < 8; k++) {
+          const mid = 0.5 * (lo + hi);
+          const cg = makePlaced(cur.set_id, cur.spec, cur.cx, mid, cur.theta);
+          if (isFeasible(cg, placed, L, W, gap)) { cur = cg; hi = mid; }
+          else lo = mid;
+        }
+      }
+    }
+    return cur;
+  }
+
+  function placePieceBLF(setId, spec, placed, L, W, gap) {
+    let best = null, bestScore = Infinity;
+    // 1. Probe concave pockets
+    for (const host of placed) {
+      if (!host.spec.pockets.length || host.spec.area <= spec.area * 1.05) continue;
+      const c = Math.cos(host.theta), s = Math.sin(host.theta);
+      for (const pk of host.spec.pockets) {
+        const wx = pk[0] * c - pk[1] * s + host.cx;
+        const wy = pk[0] * s + pk[1] * c + host.cy;
+        for (const th of spec.angles.slice(0, 4)) {
+          const cand = makePlaced(setId, spec, wx, wy, th);
+          if (isFeasible(cand, placed, L, W, gap)) {
+            const slid = slideLeftDown(cand, placed, L, W, gap);
+            if (slid.maxx < bestScore) { bestScore = slid.maxx; best = slid; }
+          }
+        }
+      }
+    }
+    if (best) return best;
+
+    // 2. Anchor scan
+    const ySet = new Set([0]);
+    let xMaxRight = 0;
+    for (const o of placed) {
+      ySet.add(o.maxy + gap);
+      if (o.maxx + gap > xMaxRight) xMaxRight = o.maxx + gap;
+    }
+    const yAnchors = Array.from(ySet).sort((a, b) => a - b);
+
+    for (const th of spec.angles.slice(0, 6)) {
+      const [mnx, mny, mxx, mxy] = rotBBox(spec, th);
+      const w = mxx - mnx, h = mxy - mny;
+      if (w > L + 1e-6 || h > W + 1e-6) continue;
+      const ys = yAnchors.concat(W - h >= 0 ? [W - h] : []);
+      for (const yb of ys) {
+        if (yb + h > W + 1e-6) continue;
+        const ty = yb - mny;
+        const xSet = new Set([0, xMaxRight]);
+        for (const o of placed) {
+          if (o.maxy + gap > yb && o.miny < yb + h + gap) xSet.add(o.maxx + gap);
+        }
+        const xs = Array.from(xSet).sort((a, b) => a - b);
+        for (const xb of xs) {
+          if (xb + w > L + 1e-6 || xb + w >= bestScore + 1e-6) break;
+          const cand = makePlaced(setId, spec, xb - mnx, ty, th);
+          if (isFeasible(cand, placed, L, W, gap)) {
+            const slid = slideLeftDown(cand, placed, L, W, gap);
+            if (slid.maxx < bestScore) { bestScore = slid.maxx; best = slid; }
+            break;
+          }
+        }
+      }
+    }
+    return best;
+  }
+
+  function solveBrowserFast(prob) {
+    const gap = 1.00002;
+    const t0 = performance.now();
+    if (prob.nUb <= 0) return { placements: [], ms: performance.now() - t0 };
+
+    const items = [];
+    for (const p of prob.pieces) {
+      for (let q = 0; q < p.quantity; q++) items.push(p);
+    }
+    items.sort((a, b) => (b.pockets.length > 0 ? 1 : 0) - (a.pockets.length > 0 ? 1 : 0) || b.area - a.area);
+
+    // Pack 1 tight super-tile
+    const tile = [];
+    for (const sp of items) {
+      const g = placePieceBLF(1, sp, tile, prob.L, prob.W, gap);
+      if (!g) return { placements: [], ms: performance.now() - t0 };
+      tile.push(g);
+    }
+    const minxT = Math.min(...tile.map(g => g.minx));
+    const normTile = tile.map(g => makePlaced(1, g.spec, g.cx - minxT, g.cy, g.theta));
+    const tileW = Math.max(...normTile.map(g => g.maxx));
+
+    // Find minimum interlocking horizontal pitch
+    let lo = 0, hi = tileW + gap + 1;
+    for (let k = 0; k < 12; k++) {
+      const mid = 0.5 * (lo + hi);
+      let ok = true;
+      for (const g of normTile) {
+        const cg = makePlaced(2, g.spec, g.cx + mid, g.cy, g.theta);
+        if (!isFeasible(cg, normTile, prob.L * 2, prob.W, gap)) { ok = false; break; }
+      }
+      if (ok) hi = mid; else lo = mid;
+    }
+    const pitch = hi;
+
+    // Tile across sheet
+    let placed = [...normTile];
+    let nSets = 1;
+    let dx = pitch;
+    while (nSets < prob.nUb && dx + tileW <= prob.L + 1e-6) {
+      const next = [];
+      let ok = true;
+      for (const g of normTile) {
+        const cg = makePlaced(nSets + 1, g.spec, g.cx + dx, g.cy, g.theta);
+        if (!isFeasible(cg, placed, prob.L, prob.W, gap)) { ok = false; break; }
+        next.push(cg);
+      }
+      if (!ok) { dx += gap; continue; }
+      placed = placed.concat(next);
+      nSets++;
+      dx += pitch;
+    }
+
+    // Tail fill extra complete sets
+    const itemsArea = [...items].sort((a, b) => b.area - a.area);
+    while (nSets < prob.nUb && (performance.now() - t0) < 1800) {
+      const trial = [...placed];
+      let ok = true;
+      for (const sp of itemsArea) {
+        const g = placePieceBLF(nSets + 1, sp, trial, prob.L, prob.W, gap);
+        if (!g) { ok = false; break; }
+        trial.push(g);
+      }
+      if (!ok) break;
+      placed = trial;
+      nSets++;
+    }
+
+    // Convert to official JSON format (10 decimals)
+    const r10 = v => Number(v.toFixed(10));
+    const placements = placed.map(g => g.kind === 'circle'
+      ? { set_id: g.set_id, piece_id: g.piece_id, center: [r10(g.cx), r10(g.cy)] }
+      : { set_id: g.set_id, piece_id: g.piece_id, vertices: g.verts.map(v => [r10(v[0]), r10(v[1])]) }
+    );
+    return { placements, ms: performance.now() - t0 };
+  }
+
+  // =========================================================================
+  // 1-to-1 Official Checker (Float64)
+  // =========================================================================
+  function gradeOutput(prob, payload) {
+    const eps = 1e-6;
+    const gap = 1.0;
+    const errors = [];
+    const specMap = new Map(prob.pieces.map(p => [p.id, p]));
+    const rawList = Array.isArray(payload?.placements) ? payload.placements : null;
+    if (!rawList) {
+      return { valid: false, nSets: 0, wa: prob.L * prob.W, util: 0, minGap: 0, maxFitErr: 0, items: [], errors: ['Thiếu mảng placements'], badIndices: new Set() };
+    }
+
+    const items = [];
+    const setCounts = new Map();
+    const badIndices = new Set();
+    let maxFitErr = 0;
+
+    rawList.forEach((pl, idx) => {
+      const sid = pl.set_id;
+      const pid = String(pl.piece_id);
+      const spec = specMap.get(pid);
+      if (!Number.isInteger(sid)) { errors.push(`#${idx}: set_id không phải số nguyên`); badIndices.add(idx); return; }
+      if (!spec) { errors.push(`#${idx}: piece_id "${pid}" không tồn tại`); badIndices.add(idx); return; }
+      if (!setCounts.has(sid)) setCounts.set(sid, new Map());
+      const cm = setCounts.get(sid);
+      cm.set(pid, (cm.get(pid) || 0) + 1);
+
+      if (spec.kind === 'circle') {
+        const cx = Number(pl.center[0]), cy = Number(pl.center[1]);
+        const r = spec.r;
+        const mnx = cx - r, mny = cy - r, mxx = cx + r, mxy = cy + r;
+        if (mnx < -eps || mny < -eps || mxx > prob.L + eps || mxy > prob.W + eps) {
+          errors.push(`#${idx} (set=${sid}, ${pid}): Hình tròn vượt mép vải`);
+          badIndices.add(idx);
+        }
+        items.push({ idx, set_id: sid, piece_id: pid, kind: 'circle', spec, cx, cy, r, theta: 0, minx: mnx, miny: mny, maxx: mxx, maxy: mxy, minNeighborGap: Infinity });
+      } else {
+        const dst = pl.vertices;
+        if (!Array.isArray(dst) || dst.length !== spec.origVerts.length) {
+          errors.push(`#${idx} (set=${sid}, ${pid}): Sai số lượng đỉnh`);
+          badIndices.add(idx);
+          return;
+        }
+        const fit = bestRigidFit(spec.origVerts, dst);
+        if (fit.maxErr > maxFitErr) maxFitErr = fit.maxErr;
+        if (fit.maxErr > eps) {
+          errors.push(`#${idx} (set=${sid}, ${pid}): Lệch phép quay cứng ${fit.maxErr.toFixed(7)} mm > 1e-6 (lật/biến dạng)`);
+          badIndices.add(idx);
+        }
+        let mnx = Infinity, mny = Infinity, mxx = -Infinity, mxy = -Infinity;
+        for (const v of fit.fitted) {
+          if (v[0] < mnx) mnx = v[0]; if (v[0] > mxx) mxx = v[0];
+          if (v[1] < mny) mny = v[1]; if (v[1] > mxy) mxy = v[1];
+        }
+        if (mnx < -eps || mny < -eps || mxx > prob.L + eps || mxy > prob.W + eps) {
+          errors.push(`#${idx} (set=${sid}, ${pid}): Đa giác vượt mép vải`);
+          badIndices.add(idx);
+        }
+        items.push({ idx, set_id: sid, piece_id: pid, kind: 'polygon', spec, cx: fit.cx, cy: fit.cy, theta: fit.theta, verts: fit.fitted, minx: mnx, miny: mny, maxx: mxx, maxy: mxy, minNeighborGap: Infinity });
+      }
+    });
+
+    // Completeness check
+    for (const [sid, cm] of setCounts.entries()) {
+      for (const spec of prob.pieces) {
+        const got = cm.get(spec.id) || 0;
+        if (got !== spec.quantity) {
+          errors.push(`Bộ set_id=${sid} mảnh ${spec.id}: cần ${spec.quantity}, có ${got}`);
+        }
+      }
+    }
+
+    // Sweep-and-prune exact distance
+    const order = items.map((_, i) => i).sort((a, b) => items[a].minx - items[b].minx);
+    let minGap = Infinity;
+    for (let ii = 0; ii < order.length; ii++) {
+      const a = items[order[ii]];
+      for (let jj = ii + 1; jj < order.length; jj++) {
+        const b = items[order[jj]];
+        if (b.minx > a.maxx + 50) break;
+        if (b.miny > a.maxy + 50 || a.miny > b.maxy + 50) continue;
+        const d = geomDist(a, b);
+        if (d < a.minNeighborGap) a.minNeighborGap = d;
+        if (d < b.minNeighborGap) b.minNeighborGap = d;
+        if (d < minGap) minGap = d;
+        if (d < gap - eps) {
+          badIndices.add(a.idx);
+          badIndices.add(b.idx);
+          if (errors.length < 15) {
+            errors.push(`Vi phạm khe cắt giữa #${a.idx}(S${a.set_id}:${a.piece_id}) & #${b.idx}(S${b.set_id}:${b.piece_id}): ${d.toFixed(6)} mm < 1 mm`);
+          }
+        }
+      }
+    }
+
+    const valid = errors.length === 0;
+    const nSets = valid ? setCounts.size : 0;
+    const usedArea = nSets * prob.setArea;
+    const sheetArea = prob.L * prob.W;
+    return {
+      valid,
+      nSets,
+      wa: sheetArea - usedArea,
+      util: usedArea / Math.max(sheetArea, 1e-9),
+      minGap,
+      maxFitErr,
+      items,
+      errors,
+      badIndices
+    };
+  }
+
+  // =========================================================================
+  // Interactive State & Canvas Renderer
+  // =========================================================================
+  const state = {
+    inputName: '',
+    rawInput: null,
+    prob: null,
+    rawOutput: null,
+    outputSource: 'auto',
+    grade: null,
+    solveMs: 0,
+    zoom: 1,
+    panX: 0,
+    panY: 0,
+    hoveredIdx: -1
+  };
+
+  const canvas = document.getElementById('fabricCanvas');
+  const ctx = canvas.getContext('2d');
+  const hoverTip = document.getElementById('hoverTip');
+
+  function getThemeColors() {
+    const cs = getComputedStyle(document.documentElement);
+    const get = (v, fb) => (cs.getPropertyValue(v) || '').trim() || fb;
+    const isLight = document.documentElement.classList.contains('light') ||
+      (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches && !document.documentElement.classList.contains('dark'));
+    return {
+      bg: get('--background', isLight ? '#f8fafc' : '#0f172a'),
+      sheetFill: isLight ? '#ffffff' : '#1e293b',
+      sheetStroke: get('--foreground', isLight ? '#0f172a' : '#e2e8f0'),
+      grid: isLight ? 'rgba(15,23,42,0.08)' : 'rgba(226,232,240,0.08)',
+      text: get('--muted-foreground', isLight ? '#475569' : '#94a3b8'),
+      fg: get('--foreground', isLight ? '#0f172a' : '#f8fafc'),
+      err: get('--error', '#ef4444')
+    };
+  }
+
+  function fitCanvas() {
+    if (!state.prob) return;
+    const rect = canvas.getBoundingClientRect();
+    const pad = 36;
+    const sx = (rect.width - 2 * pad) / state.prob.L;
+    const sy = (rect.height - 2 * pad) / state.prob.W;
+    state.zoom = Math.min(sx, sy);
+    state.panX = (rect.width - state.prob.L * state.zoom) * 0.5;
+    state.panY = (rect.height - state.prob.W * state.zoom) * 0.5;
+    draw();
+  }
+
+  function worldToScreen(wx, wy) {
+    return [
+      state.panX + wx * state.zoom,
+      state.panY + (state.prob.W - wy) * state.zoom
+    ];
+  }
+
+  function screenToWorld(sx, sy) {
+    return [
+      (sx - state.panX) / state.zoom,
+      state.prob.W - (sy - state.panY) / state.zoom
+    ];
+  }
+
+  function pieceColor(item) {
+    const mode = document.getElementById('colorMode').value;
+    if (mode === 'piece') {
+      const idx = state.prob.pieces.findIndex(p => p.id === item.piece_id);
+      return PALETTE[Math.max(0, idx) % PALETTE.length];
+    }
+    return PALETTE[(item.set_id - 1) % PALETTE.length];
+  }
+
+  function draw() {
+    const rect = canvas.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    if (canvas.width !== Math.round(rect.width * dpr) || canvas.height !== Math.round(rect.height * dpr)) {
+      canvas.width = Math.round(rect.width * dpr);
+      canvas.height = Math.round(rect.height * dpr);
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const th = getThemeColors();
+    ctx.fillStyle = th.bg;
+    ctx.fillRect(0, 0, rect.width, rect.height);
+
+    if (!state.prob) return;
+    const { L, W } = state.prob;
+    const [sx0, syTop] = worldToScreen(0, W);
+    const sw = L * state.zoom, sh = W * state.zoom;
+
+    // Fabric sheet background
+    ctx.fillStyle = th.sheetFill;
+    ctx.fillRect(sx0, syTop, sw, sh);
+
+    // Coordinate grid (every 500mm or 100mm depending on zoom)
+    if (document.getElementById('chkGrid').checked) {
+      const step = state.zoom > 0.6 ? 100 : (state.zoom > 0.25 ? 250 : 500);
+      ctx.strokeStyle = th.grid;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let x = step; x < L; x += step) {
+        const [px] = worldToScreen(x, 0);
+        ctx.moveTo(px, syTop);
+        ctx.lineTo(px, syTop + sh);
+      }
+      for (let y = step; y < W; y += step) {
+        const [, py] = worldToScreen(0, y);
+        ctx.moveTo(sx0, py);
+        ctx.lineTo(sx0 + sw, py);
+      }
+      ctx.stroke();
+
+      // Ruler ticks
+      ctx.fillStyle = th.text;
+      ctx.font = '12px ui-monospace, SFMono-Regular, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      for (let x = 0; x <= L; x += step * 2) {
+        const [px] = worldToScreen(x, 0);
+        ctx.fillText(String(x), px, syTop + sh + 6);
+      }
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      for (let y = 0; y <= W; y += step * 2) {
+        const [, py] = worldToScreen(0, y);
+        ctx.fillText(String(y), sx0 - 6, py);
+      }
+    }
+
+    // Draw cut pieces
+    const showLabels = document.getElementById('chkLabels').checked;
+    const showHalo = document.getElementById('chkHalo').checked;
+    const items = state.grade ? state.grade.items : [];
+    const bad = state.grade ? state.grade.badIndices : new Set();
+
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      const isBad = bad.has(it.idx);
+      const isHover = i === state.hoveredIdx;
+      const col = isBad ? th.err : pieceColor(it);
+
+      ctx.save();
+      ctx.beginPath();
+      if (it.kind === 'circle') {
+        const [cx, cy] = worldToScreen(it.cx, it.cy);
+        ctx.arc(cx, cy, it.r * state.zoom, 0, 2 * Math.PI);
+      } else {
+        for (let k = 0; k < it.verts.length; k++) {
+          const [px, py] = worldToScreen(it.verts[k][0], it.verts[k][1]);
+          if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+      }
+
+      // Optional 1mm cutting kerf clearance halo
+      if (showHalo) {
+        ctx.strokeStyle = isBad ? 'rgba(239,68,68,0.45)' : 'rgba(59,130,246,0.22)';
+        ctx.lineWidth = Math.max(1, 1.0 * state.zoom);
+        ctx.stroke();
+      }
+
+      ctx.fillStyle = col;
+      ctx.globalAlpha = isHover ? 0.88 : (isBad ? 0.72 : 0.56);
+      ctx.fill();
+      ctx.globalAlpha = 1.0;
+      ctx.strokeStyle = isHover ? th.fg : (isBad ? th.err : '#0f172a');
+      ctx.lineWidth = isHover ? 2.2 : (isBad ? 2.0 : 0.9);
+      ctx.stroke();
+
+      if (showLabels) {
+        const bw = (it.maxx - it.minx) * state.zoom;
+        const bh = (it.maxy - it.miny) * state.zoom;
+        if (bw > 34 && bh > 16) {
+          const [cx, cy] = worldToScreen(it.cx, it.cy);
+          ctx.fillStyle = '#0f172a';
+          ctx.font = 'bold 12px ui-monospace, SFMono-Regular, monospace';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(`S${it.set_id}:${it.piece_id}`, cx, cy);
+        }
+      }
+      ctx.restore();
+    }
+
+    // Sheet outer boundary
+    ctx.strokeStyle = th.sheetStroke;
+    ctx.lineWidth = 1.8;
+    ctx.strokeRect(sx0, syTop, sw, sh);
+  }
+
+  function renderCatalog() {
+    const el = document.getElementById('pieceCatalog');
+    el.innerHTML = '';
+    if (!state.prob) return;
+    document.getElementById('setAreaLabel').textContent = `${state.prob.setArea.toLocaleString('en-US', { maximumFractionDigits: 1 })} mm²`;
+    const totPcs = state.prob.pieces.reduce((a, p) => a + p.quantity, 0);
+    document.getElementById('pieceCountLabel').textContent = `${state.prob.pieces.length} loại • ${totPcs} mảnh/bộ`;
+
+    state.prob.pieces.forEach((p, idx) => {
+      const col = PALETTE[idx % PALETTE.length];
+      let svgBody = '';
+      if (p.kind === 'circle') {
+        svgBody = `<circle cx="30" cy="30" r="22" fill="${col}" fill-opacity="0.55" stroke="currentColor" stroke-width="1.2"/>`;
+      } else {
+        let mnx = Infinity, mxx = -Infinity, mny = Infinity, mxy = -Infinity;
+        for (const v of p.localVerts) {
+          if (v[0] < mnx) mnx = v[0]; if (v[0] > mxx) mxx = v[0];
+          if (v[1] < mny) mny = v[1]; if (v[1] > mxy) mxy = v[1];
+        }
+        const sc = 46 / Math.max(mxx - mnx, mxy - mny, 1);
+        const cx = 30 - 0.5 * (mnx + mxx) * sc;
+        const cy = 30 + 0.5 * (mny + mxy) * sc;
+        const pts = p.localVerts.map(v => `${(v[0] * sc + cx).toFixed(1)},${(cy - v[1] * sc).toFixed(1)}`).join(' ');
+        svgBody = `<polygon points="${pts}" fill="${col}" fill-opacity="0.55" stroke="currentColor" stroke-width="1.2"/>`;
+      }
+      const card = document.createElement('div');
+      card.className = 'flex items-center gap-2 p-2 rounded border border-[var(--border)] bg-[var(--background)]';
+      card.innerHTML = `
+        <svg viewBox="0 0 60 60" class="w-11 h-11 shrink-0">${svgBody}</svg>
+        <div class="min-w-0 text-xs">
+          <div class="font-semibold font-mono truncate">${p.id} ×${p.quantity}</div>
+          <div class="text-[var(--muted-foreground)] font-mono">${p.kind === 'circle' ? 'R=' + p.r + 'mm' : p.localVerts.length + ' đỉnh'}</div>
+          <div class="text-[var(--muted-foreground)] font-mono">${Math.round(p.area).toLocaleString('en-US')} mm²</div>
+        </div>
+      `;
+      el.appendChild(card);
+    });
+  }
+
+  function updateKPIs() {
+    const g = state.grade, p = state.prob;
+    if (!g || !p) return;
+    const validEl = document.getElementById('kpiValid');
+    validEl.textContent = g.valid ? 'VALID (PASS)' : 'INVALID (n=0)';
+    validEl.style.color = g.valid ? 'var(--success, #16a34a)' : 'var(--error, #ef4444)';
+    document.getElementById('kpiMode').textContent = state.outputSource === 'uploaded' ? 'Chấm output đã tải lên' : 'Xếp tự động (Browser)';
+    document.getElementById('kpiN').textContent = String(g.nSets);
+    document.getElementById('kpiUb').textContent = `Cận trên n_UB: ${p.nUb}`;
+    document.getElementById('kpiWa').textContent = g.wa.toLocaleString('en-US', { maximumFractionDigits: 2 });
+    document.getElementById('kpiSheet').textContent = `${p.L} × ${p.W} mm`;
+    const pct = (g.util * 100).toFixed(2);
+    document.getElementById('kpiUtil').textContent = `${pct}%`;
+    document.getElementById('kpiUtilBar').style.width = `${Math.min(100, g.util * 100)}%`;
+    document.getElementById('kpiGap').textContent = Number.isFinite(g.minGap) ? `${g.minGap.toFixed(5)} mm` : '∞';
+    document.getElementById('kpiFitErr').textContent = `Fit err: ${g.maxFitErr.toExponential(1)} mm`;
+    document.getElementById('kpiTime').textContent = `${state.solveMs.toFixed(1)} ms`;
+    document.getElementById('kpiCount').textContent = `${g.items.length} mảnh đã đặt`;
+
+    const errBanner = document.getElementById('errorBanner');
+    const errList = document.getElementById('errorList');
+    if (g.errors.length > 0) {
+      errBanner.classList.remove('hidden');
+      errList.innerHTML = g.errors.map(e => `<li>${e}</li>`).join('');
+    } else {
+      errBanner.classList.add('hidden');
+    }
+  }
+
+  function runAll() {
+    if (!state.prob) return;
+    if (state.outputSource === 'auto') {
+      const res = solveBrowserFast(state.prob);
+      state.rawOutput = { placements: res.placements };
+      state.solveMs = res.ms;
+    } else {
+      const t0 = performance.now();
+      state.grade = gradeOutput(state.prob, state.rawOutput);
+      state.solveMs = performance.now() - t0;
+      updateKPIs();
+      renderCatalog();
+      fitCanvas();
+      return;
+    }
+    state.grade = gradeOutput(state.prob, state.rawOutput);
+    updateKPIs();
+    renderCatalog();
+    fitCanvas();
+  }
+
+  function loadInputObj(obj, name) {
+    state.rawInput = obj;
+    state.inputName = name;
+    state.prob = prepareProblem(obj);
+    document.getElementById('inputStatus').textContent = `✓ ${name} (${state.prob.L}×${state.prob.W} mm, ${state.prob.pieces.length} loại mảnh)`;
+    runAll();
+  }
+
+  // =========================================================================
+  // Canvas Pan / Zoom / Hover Events
+  // =========================================================================
+  let dragging = false, lastX = 0, lastY = 0;
+  canvas.addEventListener('mousedown', e => { dragging = true; lastX = e.clientX; lastY = e.clientY; });
+  window.addEventListener('mouseup', () => { dragging = false; });
+  canvas.addEventListener('mousemove', e => {
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+    if (dragging) {
+      state.panX += e.clientX - lastX;
+      state.panY += e.clientY - lastY;
+      lastX = e.clientX; lastY = e.clientY;
+      draw();
+      return;
+    }
+    if (!state.prob || !state.grade) return;
+    const [wx, wy] = screenToWorld(mx, my);
+    let found = -1;
+    for (let i = state.grade.items.length - 1; i >= 0; i--) {
+      const it = state.grade.items[i];
+      if (wx < it.minx || wx > it.maxx || wy < it.miny || wy > it.maxy) continue;
+      if (it.kind === 'circle' ? Math.hypot(wx - it.cx, wy - it.cy) <= it.r : pointInPoly(wx, wy, it.verts)) {
+        found = i;
+        break;
+      }
+    }
+    if (found !== state.hoveredIdx) {
+      state.hoveredIdx = found;
+      draw();
+    }
+    if (found >= 0) {
+      const it = state.grade.items[found];
+      const deg = ((it.theta * 180 / Math.PI) % 360 + 360) % 360;
+      hoverTip.innerHTML = `
+        <div class="font-semibold">Set #${it.set_id} • ${it.piece_id}</div>
+        <div>Loại: ${it.kind === 'circle' ? 'Hình tròn (R=' + it.r + 'mm)' : 'Đa giác (' + it.verts.length + ' đỉnh)'}</div>
+        <div>Diện tích: ${it.spec.area.toFixed(1)} mm²</div>
+        <div>Tâm: (${it.cx.toFixed(2)}, ${it.cy.toFixed(2)}) • Góc: ${deg.toFixed(2)}°</div>
+        <div>Khe gần nhất: ${Number.isFinite(it.minNeighborGap) ? it.minNeighborGap.toFixed(5) + ' mm' : '∞'}</div>
+      `;
+      hoverTip.classList.remove('hidden');
+    } else {
+      hoverTip.classList.add('hidden');
+    }
+  });
+  canvas.addEventListener('mouseleave', () => { state.hoveredIdx = -1; hoverTip.classList.add('hidden'); draw(); });
+  canvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    if (!state.prob) return;
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+    const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+    state.panX = mx - (mx - state.panX) * factor;
+    state.panY = my - (my - state.panY) * factor;
+    state.zoom *= factor;
+    draw();
+  }, { passive: false });
+
+  // =========================================================================
+  // UI Controls, File Upload, Drag & Drop, Export
+  // =========================================================================
+  function wireDrop(zoneId, fileId, onJson) {
+    const z = document.getElementById(zoneId);
+    const f = document.getElementById(fileId);
+    const readFile = file => {
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try { onJson(JSON.parse(reader.result), file.name); }
+        catch (err) { alert('Lỗi đọc JSON: ' + err.message); }
+      };
+      reader.readAsText(file);
+    };
+    f.addEventListener('change', e => readFile(e.target.files[0]));
+    z.addEventListener('dragover', e => { e.preventDefault(); z.classList.add('drop-active'); });
+    z.addEventListener('dragleave', () => z.classList.remove('drop-active'));
+    z.addEventListener('drop', e => {
+      e.preventDefault(); z.classList.remove('drop-active');
+      readFile(e.dataTransfer.files[0]);
+    });
+  }
+
+  wireDrop('dropInput', 'fileInput', (obj, name) => {
+    state.outputSource = 'auto';
+    document.getElementById('btnClearOutput').classList.add('hidden');
+    document.getElementById('outputStatus').textContent = 'Chưa nạp output — đang dùng bộ xếp tự động trên trình duyệt.';
+    loadInputObj(obj, name);
+  });
+
+  wireDrop('dropOutput', 'fileOutput', (obj, name) => {
+    state.rawOutput = obj;
+    state.outputSource = 'uploaded';
+    document.getElementById('btnClearOutput').classList.remove('hidden');
+    document.getElementById('outputStatus').textContent = `✓ Đang chấm file: ${name}`;
+    runAll();
+  });
+
+  document.getElementById('btnClearOutput').addEventListener('click', () => {
+    state.outputSource = 'auto';
+    document.getElementById('btnClearOutput').classList.add('hidden');
+    document.getElementById('outputStatus').textContent = 'Chưa nạp output — đang dùng bộ xếp tự động trên trình duyệt.';
+    runAll();
+  });
+
+  document.getElementById('btnPasteInput').addEventListener('click', () => {
+    document.getElementById('pastePanel').classList.toggle('hidden');
+  });
+  document.getElementById('btnClosePaste').addEventListener('click', () => {
+    document.getElementById('pastePanel').classList.add('hidden');
+  });
+  document.getElementById('btnApplyPaste').addEventListener('click', () => {
+    try {
+      const obj = JSON.parse(document.getElementById('pasteTextarea').value);
+      document.getElementById('pastePanel').classList.add('hidden');
+      state.outputSource = 'auto';
+      loadInputObj(obj, 'pasted_input.json');
+    } catch (err) { alert('JSON không hợp lệ: ' + err.message); }
+  });
+
+  document.getElementById('btnRunPreset').addEventListener('click', () => {
+    const key = document.getElementById('presetSelect').value;
+    const p = PRESETS[key];
+    state.outputSource = 'auto';
+    document.getElementById('btnClearOutput').classList.add('hidden');
+    loadInputObj(p.data, p.name);
+  });
+
+  ['colorMode', 'chkLabels', 'chkHalo', 'chkGrid'].forEach(id => {
+    document.getElementById(id).addEventListener('change', draw);
+  });
+  document.getElementById('btnZoomIn').addEventListener('click', () => { state.zoom *= 1.25; draw(); });
+  document.getElementById('btnZoomOut').addEventListener('click', () => { state.zoom /= 1.25; draw(); });
+  document.getElementById('btnFit').addEventListener('click', fitCanvas);
+
+  function downloadBlob(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = filename; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  document.getElementById('btnDownloadJson').addEventListener('click', () => {
+    if (!state.rawOutput) return;
+    const blob = new Blob([JSON.stringify(state.rawOutput)], { type: 'application/json' });
+    downloadBlob(blob, (state.inputName || 'layout').replace(/\.json$/i, '') + '_output.json');
+  });
+
+  document.getElementById('btnDownloadPng').addEventListener('click', () => {
+    canvas.toBlob(blob => {
+      if (blob) downloadBlob(blob, (state.inputName || 'layout').replace(/\.json$/i, '') + '_cut.png');
+    });
+  });
+
+  document.getElementById('btnDownloadSvg').addEventListener('click', () => {
+    if (!state.prob || !state.grade) return;
+    const { L, W } = state.prob;
+    const sc = 1200 / Math.max(L, 1);
+    const lines = [
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${(L*sc).toFixed(1)} ${(W*sc).toFixed(1)}" width="${Math.round(L*sc)}" height="${Math.round(W*sc)}">`,
+      `  <rect x="0" y="0" width="${(L*sc).toFixed(1)}" height="${(W*sc).toFixed(1)}" fill="#f8fafc" stroke="#0f172a" stroke-width="2"/>`
+    ];
+    for (const it of state.grade.items) {
+      const col = pieceColor(it);
+      if (it.kind === 'circle') {
+        lines.push(`  <circle cx="${(it.cx*sc).toFixed(2)}" cy="${((W-it.cy)*sc).toFixed(2)}" r="${(it.r*sc).toFixed(2)}" fill="${col}" fill-opacity="0.55" stroke="#0f172a" stroke-width="0.8"/>`);
+      } else {
+        const pts = it.verts.map(v => `${(v[0]*sc).toFixed(2)},${((W-v[1])*sc).toFixed(2)}`).join(' ');
+        lines.push(`  <polygon points="${pts}" fill="${col}" fill-opacity="0.55" stroke="#0f172a" stroke-width="0.8"/>`);
+      }
+    }
+    lines.push('</svg>');
+    downloadBlob(new Blob([lines.join('\n')], { type: 'image/svg+xml' }), (state.inputName || 'layout').replace(/\.json$/i, '') + '_cut.svg');
+  });
+
+  window.addEventListener('resize', fitCanvas);
+  window.addEventListener('themechange', draw);
+  if (typeof ResizeObserver !== 'undefined' && canvas.parentElement) {
+    new ResizeObserver(() => fitCanvas()).observe(canvas.parentElement);
+  }
+
+  // Boot with Preset 1 immediately
+  loadInputObj(PRESETS.garment.data, PRESETS.garment.name);
+  requestAnimationFrame(fitCanvas);
+})();
+</script>
+</body>
+</html>
